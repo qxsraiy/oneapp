@@ -73,20 +73,47 @@ class IconCache private constructor(context: Context) {
         if (pending.putIfAbsent(key, true) != null) { done?.invoke(); return }
 
         pool.execute {
+            var src: String? = null
             try {
-                val src = resolveSource(item, serverUrl) ?: return@execute
+                src = resolveSource(item, serverUrl)
+                if (src == null) {
+                    android.util.Log.w("OneApp", "图标无来源: name=" + item.name + " icon=" + item.icon + " hasLocal=" + item.hasLocalIcon)
+                    return@execute
+                }
+                android.util.Log.d("OneApp", "开始下载: " + item.name + " ← " + src)
                 val req = Request.Builder().url(src)
                     .header("User-Agent", "OneApp/1.0")
                 if (src.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
 
                 client.newCall(req.build()).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
+                    android.util.Log.d("OneApp", "下载响应: " + item.name + " status=" + resp.code + " size=" + (resp.body?.contentLength() ?: -1))
+                    if (!resp.isSuccessful) {
+                        android.util.Log.w("OneApp", "下载失败(HTTP " + resp.code + "): " + src)
+                        return@use
+                    }
                     val bytes = resp.body?.bytes() ?: return@use
-                    if (bytes.isEmpty()) return@use
+                    if (bytes.isEmpty()) {
+                        android.util.Log.w("OneApp", "下载为空: " + src)
+                        return@use
+                    }
 
                     val bmp: Bitmap = (
                         if (src.endsWith(".svg") || isSvg(bytes)) {
                             renderSvg(bytes, 96)
+                        } else if (isIco(bytes)) {
+                            // 【v3.40.0】Android BitmapFactory 不支持 ICO 格式，
+                            // 检测到 ICO 就走第三方 favicon 服务转 PNG
+                            android.util.Log.w("OneApp", "ICO 格式不支持，改用 favicon 服务: " + src)
+                            val host = runCatching { android.net.Uri.parse(src).host }.getOrNull()
+                            if (host != null) {
+                                val alt = "https://favicon.im/" + host + "?larger=true"
+                                val req2 = Request.Builder().url(alt)
+                                    .header("User-Agent", "OneApp/1.0").build()
+                                client.newCall(req2).execute().use { r2 ->
+                                    val b2 = r2.body?.bytes()
+                                    if (b2 != null && b2.isNotEmpty()) BitmapFactory.decodeByteArray(b2, 0, b2.size) else null
+                                }
+                            } else null
                         } else {
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }
@@ -98,12 +125,20 @@ class IconCache private constructor(context: Context) {
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
                     runCatching { File(diskDir, key).outputStream().use { it.write(png.toByteArray()) } }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                android.util.Log.e("OneApp", "图标异常: " + (src ?: "?") + " → " + e.javaClass.simpleName + ": " + e.message)
             } finally {
                 pending.remove(key)
                 runCatching { done?.invoke() }
             }
         }
+    }
+
+    /** ICO 文件头：00 00 01 00 */
+    private fun isIco(bytes: ByteArray): Boolean {
+        if (bytes.size < 4) return false
+        return bytes[0].toInt() == 0 && bytes[1].toInt() == 0 &&
+               bytes[2].toInt() == 1 && bytes[3].toInt() == 0
     }
 
     private fun isSvg(bytes: ByteArray): Boolean {

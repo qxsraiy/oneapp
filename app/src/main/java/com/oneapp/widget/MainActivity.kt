@@ -217,9 +217,11 @@ class MainActivity : AppCompatActivity() {
         // 否则 AlertDialog 会量成 0 高 → 一片空白
         val picker = HsvColorPickerView(this).apply {
             layoutParams = android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-            )
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL   // ← 水平居中
+            }
         }
         runCatching { picker.setColor(android.graphics.Color.parseColor(prefs.cardColor)) }
             .onFailure { picker.setColor(android.graphics.Color.WHITE) }

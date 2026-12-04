@@ -24,6 +24,7 @@ class HsvColorPickerView @JvmOverloads constructor(
     // 布局区域
     private val hueBarRect = RectF()      // 色相条区域
     private val svRect = RectF()          // SV 方块区域
+    private val previewRect = RectF()   // 预览色块区域
     private val barHeight = 40f           // 色相条高度
     private val margin = 16f              // 边距
     private val cornerRadius = 8f
@@ -90,7 +91,8 @@ class HsvColorPickerView @JvmOverloads constructor(
         val barPx = (barHeight * density).toInt()
         val gapPx = (12 * density).toInt()
         val svPx = w - padPx * 2
-        val neededH = padPx + barPx + gapPx + svPx + padPx
+        val previewPx = (36 * density).toInt()   // 预览色块高度
+        val neededH = padPx + barPx + gapPx + svPx + gapPx + previewPx + padPx
         setMeasuredDimension(w, neededH)
     }
 
@@ -106,6 +108,9 @@ class HsvColorPickerView @JvmOverloads constructor(
         // SV 方块（下方）
         val svTop = hueBarRect.bottom + 12f * density
         svRect.set(pad, svTop, pad + svSize, svTop + svSize)
+        // 预览色块（SV 方块下方）
+        val previewTop = svRect.bottom + 12f * density
+        previewRect.set(pad, previewTop, pad + availableWidth, previewTop + 36f * density)
 
         // 初始化滑块位置
         barThumbX = hueBarRect.left + hue / 360f * availableWidth
@@ -157,9 +162,13 @@ class HsvColorPickerView @JvmOverloads constructor(
         }
         svBitmap?.let { bmp ->
             val dst = RectF(svRect)
+            // 【v3.40.0】SV 方块也要圆角：先裁再画
+            canvas.save()
+            val clipPath = Path().apply { addRoundRect(dst, r, r, Path.Direction.CW) }
+            canvas.clipPath(clipPath)
             canvas.drawBitmap(bmp, null, dst, null)
+            canvas.restore()
         }
-        // SV 边框
         canvas.drawRoundRect(svRect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1f
@@ -169,6 +178,25 @@ class HsvColorPickerView @JvmOverloads constructor(
         // SV 滑块（圆圈）
         canvas.drawCircle(svThumbX, svThumbY, 8f * density, indicatorPaint)
         canvas.drawCircle(svThumbX, svThumbY, 8f * density, indicatorPaint2)
+
+        // 预览色块：当前选中的颜色 + 圆角 + 边框
+        val previewColor = Color.HSVToColor(floatArrayOf(hue, saturation, value))
+        canvas.drawRoundRect(previewRect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = previewColor })
+        canvas.drawRoundRect(previewRect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * density
+            color = Color.parseColor("#DDDDDD")
+        })
+        // 预览里写色号（白色描边保证深色底也看得清）
+        val hex = String.format("#%06X", 0xFFFFFF and previewColor)
+        val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 13f * density
+            textAlign = Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        val cy = previewRect.centerY() + txtPaint.textSize / 3
+        txtPaint.color = Color.WHITE
+        canvas.drawText(hex, previewRect.centerX(), cy, txtPaint)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
