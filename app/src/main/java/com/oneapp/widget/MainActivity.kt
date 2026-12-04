@@ -27,6 +27,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnRefresh: Button
     private lateinit var spColumns: Spinner
     private lateinit var cbChrome: CheckBox
+    private lateinit var viewColorSwatch: View
+    private lateinit var tvColorHex: TextView
+    private lateinit var sbOpacity: SeekBar
+    private lateinit var tvOpacityLabel: TextView
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val columnOptions = listOf("自动", "2 列", "3 列", "4 列", "5 列", "6 列")
@@ -43,10 +47,30 @@ class MainActivity : AppCompatActivity() {
         btnRefresh = findViewById(R.id.btnRefresh)
         spColumns = findViewById(R.id.spColumns)
         cbChrome = findViewById(R.id.cbChrome)
+        viewColorSwatch = findViewById(R.id.viewColorSwatch)
+        tvColorHex = findViewById(R.id.tvColorHex)
+        sbOpacity = findViewById(R.id.sbOpacity)
+        tvOpacityLabel = findViewById(R.id.tvOpacityLabel)
 
         etServer.setText(prefs.serverUrl)
         etToken.setText(prefs.appToken)
         cbChrome.isChecked = prefs.openInChrome
+
+        // 颜色配置
+        applyColorUi(prefs.cardColor)
+        sbOpacity.progress = prefs.cardOpacity
+        tvOpacityLabel.text = "不透明度 " + prefs.cardOpacity + "%"
+        viewColorSwatch.setOnClickListener { showColorPicker() }
+        sbOpacity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                prefs.cardOpacity = progress
+                tvOpacityLabel.text = "不透明度 " + progress + "%"
+                refreshWidget()
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
 
         ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, columnOptions).also {
             spColumns.adapter = it
@@ -76,8 +100,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun saveInputs() {
-        prefs.serverUrl = etServer.text.toString()
-        prefs.appToken = etToken.text.toString()
+        val url = etServer.text.toString().trim().trimEnd('/')
+        if (url != prefs.primaryUrl) {
+            prefs.primaryUrl = url
+            prefs.serverUrl = url
+            prefs.activeUrl = ""   // 主地址变了，清掉测速结果
+        }
+        prefs.appToken = etToken.text.toString().trim()
         updateStatus()
     }
 
@@ -163,6 +192,30 @@ class MainActivity : AppCompatActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("onepanel-sync", ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    private fun applyColorUi(hex: String) {
+        tvColorHex.text = hex
+        runCatching { viewColorSwatch.setBackgroundColor(android.graphics.Color.parseColor(hex)) }
+    }
+
+    private fun showColorPicker() {
+        val prefs = PreferencesManager.getInstance(this)
+        val picker = HsvColorPickerView(this)
+        runCatching { picker.setColor(android.graphics.Color.parseColor(prefs.cardColor)) }
+            .onFailure { picker.setColor(android.graphics.Color.WHITE) }
+        val box = android.widget.FrameLayout(this).apply { setPadding(24, 24, 24, 24); addView(picker) }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("选择卡片底色")
+            .setView(box)
+            .setPositiveButton("确定") { _, _ ->
+                val hex = String.format("#%06X", 0xFFFFFF and picker.getColor())
+                prefs.cardColor = hex
+                applyColorUi(hex)
+                refreshWidget()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()

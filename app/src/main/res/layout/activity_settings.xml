@@ -165,6 +165,56 @@
             android:layout_marginTop="4dp"
             android:background="#FFFFFF" />
 
+        <!-- 卡片底色 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="卡片底色"
+                android:textColor="#6B7280"
+                android:textSize="12sp" />
+
+            <View
+                android:id="@+id/viewColorSwatch"
+                android:layout_width="46dp"
+                android:layout_height="30dp"
+                android:background="#FFFFFF" />
+
+            <TextView
+                android:id="@+id/tvColorHex"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="#FFFFFF"
+                android:textColor="#9CA3AF"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- 透明度 -->
+        <TextView
+            android:id="@+id/tvOpacityLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="不透明度 40%"
+            android:textColor="#6B7280"
+            android:textSize="12sp" />
+
+        <SeekBar
+            android:id="@+id/sbOpacity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:max="100"
+            android:progress="40" />
+
         <CheckBox
             android:id="@+id/cbChrome"
             android:layout_width="match_parent"

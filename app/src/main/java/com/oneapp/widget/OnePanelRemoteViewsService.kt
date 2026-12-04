@@ -34,11 +34,17 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
 
         private var rows: List<Row> = emptyList()
 
+        // 颜色缓存：onDataSetChanged 里读一次，避免每张卡片读 SharedPreferences
+        private var cachedBaseColor: Int = android.graphics.Color.WHITE
+        private var cachedAlpha: Int = 102   // 40% → 102/255
+
         override fun onCreate() {}
         override fun onDestroy() { rows = emptyList() }
 
         override fun onDataSetChanged() {
             val prefs = PreferencesManager.getInstance(context)
+            cachedBaseColor = try { android.graphics.Color.parseColor(prefs.cardColor) } catch (_: Exception) { android.graphics.Color.WHITE }
+            cachedAlpha = (prefs.cardOpacity * 255 / 100).coerceIn(0, 255)
             val snap: Snapshot? = prefs.cachedSnapshot
             if (snap == null) { rows = emptyList(); return }
 
@@ -94,7 +100,7 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
         /** 组标题：纯文字，无卡片底、无水波、无点击 */
         private fun renderHeader(views: RemoteViews, title: String) {
             // 背景透明 → 不挡桌面、不显示水波
-            views.setInt(R.id.widgetItemBg, "setBackgroundColor", Color.TRANSPARENT)
+            applyCardBackground(views, Color.TRANSPARENT)
             views.setTextViewText(R.id.widgetItemTitle, title)
             views.setTextViewTextSize(R.id.widgetItemTitle, android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
             views.setViewVisibility(R.id.widgetItemIconBox, View.GONE)
@@ -110,7 +116,7 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
             val prefs = PreferencesManager.getInstance(context)
             views.setViewVisibility(R.id.widgetItemIconBox, View.VISIBLE)
             views.setViewVisibility(R.id.widgetItemDesc, View.VISIBLE)
-            views.setInt(R.id.widgetItemBg, "setBackgroundColor", Color.parseColor("#22FFFFFF"))
+            applyCardBackground(views, null)
 
             views.setTextViewText(R.id.widgetItemTitle, item.name.ifBlank { "未命名" })
             views.setTextViewTextSize(R.id.widgetItemTitle, android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -154,6 +160,27 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
                 putExtra("openInChrome", prefs.openInChrome)
             }
             views.setOnClickFillInIntent(R.id.widgetItemRoot, fill)
+        }
+
+        /** 卡片底色：用户设定色 + 透明度（API 31+ 用 tint 保留圆角/水波） */
+        private fun applyCardBackground(views: RemoteViews, overrideColor: Int?) {
+            try {
+                val finalColor = if (overrideColor != null) {
+                    overrideColor
+                } else {
+                    (cachedBaseColor and 0x00FFFFFF) or (cachedAlpha shl 24)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                    views.setColorStateList(
+                        R.id.widgetItemBg,
+                        "setBackgroundTintList",
+                        android.content.res.ColorStateList.valueOf(finalColor)
+                    )
+                } else {
+                    views.setInt(R.id.widgetItemBg, "setBackgroundColor", finalColor)
+                }
+            } catch (_: Exception) {
+            }
         }
 
         private fun shortDomain(url: String): String =

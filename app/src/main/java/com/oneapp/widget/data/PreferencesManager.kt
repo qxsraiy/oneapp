@@ -75,6 +75,25 @@ class PreferencesManager private constructor(context: Context) {
         get() = sp.getBoolean("open_in_chrome", false)
         set(v) = sp.edit().putBoolean("open_in_chrome", v).apply()
 
+    // ── 多地址：手填主地址 + 快照发现的候选 + 测速选中的 ──
+    /** 用户手填的主地址（不会被自动改） */
+    var primaryUrl: String
+        get() = sp.getString("primary_url", serverUrl) ?: serverUrl
+        set(v) = sp.edit().putString("primary_url", v.trim()).apply()
+
+    /** 快照里其它节点的地址（逗号分隔，自动发现） */
+    var alternativeUrls: String
+        get() = sp.getString("alt_urls", "") ?: ""
+        set(v) = sp.edit().putString("alt_urls", v).apply()
+
+    /** 测速后当前选中的地址（空 = 用主地址） */
+    var activeUrl: String
+        get() = sp.getString("active_url", "") ?: ""
+        set(v) = sp.edit().putString("active_url", v).apply()
+
+    /** App 实际请求用的地址 */
+    fun currentUrl(): String = activeUrl.ifBlank { serverUrl.ifBlank { primaryUrl } }
+
     val isConfigured: Boolean
         get() = serverUrl.isNotBlank() && appToken.isNotBlank()
 
