@@ -29,7 +29,9 @@ class OnePanelWidgetProvider : AppWidgetProvider() {
                 updateAll(ctx)
             }
             ACTION_OPEN_URL -> {
-                val url = intent.getStringExtra("url") ?: return
+                val url = intent.getStringExtra("click_url")
+                    ?: intent.data?.toString()
+                    ?: return
                 val chrome = intent.getBooleanExtra("openInChrome", false)
                 openUrl(ctx, url, chrome)
             }
@@ -44,47 +46,37 @@ class OnePanelWidgetProvider : AppWidgetProvider() {
             val rv = RemoteViews(ctx.packageName, R.layout.widget_layout)
             val prefs = PreferencesManager.getInstance(ctx)
 
-            // 标题 + 状态
             rv.setTextViewText(R.id.tvTitle, "OnePanel")
             rv.setTextViewText(
                 R.id.tvSubtitle,
-                if (prefs.isConfigured) (prefs.updatedAt ?: "未同步") else "点这里去配置"
+                if (prefs.isConfigured) (prefs.updatedAt ?: "未同步") else "点标题去配置"
             )
 
-            // GridView 绑定 RemoteViewsService
             val svc = Intent(ctx, OnePanelRemoteViewsService::class.java)
-            svc.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
             svc.data = Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME))
             rv.setRemoteAdapter(R.id.widgetGrid, svc)
-            rv.setEmptyView(R.id.widgetGrid, R.id.tvEmpty)
+            rv.setEmptyView(R.id.widgetGrid, R.id.widgetEmptyView)
 
-            // 卡片点击 → 发广播到 Provider → 由这里打开浏览器
-            val fill = Intent(ctx, OnePanelWidgetProvider::class.java).apply {
-                action = ACTION_OPEN_URL
-            }
-            val pi = PendingIntent.getBroadcast(
-                ctx, 0, fill,
+            // 卡片点击模板
+            val tpl = Intent(ctx, OnePanelWidgetProvider::class.java).apply { action = ACTION_OPEN_URL }
+            val tplPi = PendingIntent.getBroadcast(
+                ctx, 0, tpl,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
-            rv.setPendingIntentTemplate(R.id.widgetGrid, pi)
+            rv.setPendingIntentTemplate(R.id.widgetGrid, tplPi)
 
             // 刷新按钮
-            val refresh = Intent(ctx, OnePanelWidgetProvider::class.java).apply {
-                action = ACTION_REFRESH
-            }
-            val rpi = PendingIntent.getBroadcast(
-                ctx, 1, refresh,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val refresh = Intent(ctx, OnePanelWidgetProvider::class.java).apply { action = ACTION_REFRESH }
+            rv.setOnClickPendingIntent(
+                R.id.btnRefreshWidget,
+                PendingIntent.getBroadcast(ctx, 1, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             )
-            rv.setOnClickPendingIntent(R.id.btnRefreshWidget, rpi)
 
-            // 点标题进入 App
-            val open = Intent(ctx, MainActivity::class.java)
-            val opi = PendingIntent.getActivity(
-                ctx, 2, open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            // 点标题进 App
+            rv.setOnClickPendingIntent(
+                R.id.tvTitle,
+                PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             )
-            rv.setOnClickPendingIntent(R.id.tvTitle, opi)
             return rv
         }
 
@@ -95,11 +87,11 @@ class OnePanelWidgetProvider : AppWidgetProvider() {
         }
 
         private fun openUrl(ctx: Context, url: String, chrome: Boolean) {
+            if (url.isBlank()) return
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
             if (chrome) intent.setPackage("com.android.chrome")
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { ctx.startActivity(intent) }.onFailure {
-                // Chrome 不可用 → 回退默认浏览器
                 val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(url))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 runCatching { ctx.startActivity(fallback) }

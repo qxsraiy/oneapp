@@ -3,6 +3,9 @@ package com.oneapp.widget
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import com.oneapp.widget.data.Bookmark
@@ -10,14 +13,12 @@ import com.oneapp.widget.data.PreferencesManager
 import com.oneapp.widget.data.Snapshot
 
 /**
- * 小部件渲染引擎
+ * 小部件渲染引擎（对齐 SunPanelWidget 的排列方式）
  * ------------------------------------------------------------------
- * 平铺 + 分组小标题（不折叠）
- *
- * 【关键限制】RemoteViewsFactory 不支持多种 item 布局（getItemViewType 不是接口方法，
- * getViewTypeCount 只能返回 1），所以组标题和书签共用 widget_bookmark_item.xml：
- *   书签：图标可见 + 名字
- *   组标题：图标隐藏 + 名字加粗（占一整列的宽度由 GridView 自己排）
+ *  ① GridView numColumns=1 → 单列列表（不是网格）
+ *  ② 每个书签是横向卡片：左侧 44dp 图标，右侧名称 + 备注
+ *  ③ 组标题：无图标，只有加粗组名，背景透明
+ *  ④ 无图标时用首字母 + 彩色圆角背景兜底
  */
 class OnePanelRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -50,7 +51,6 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
                 out.add(Row.Header(g))
                 for (b in list) out.add(Row.Card(b))
             }
-            // groups 里没列到的分组兜底
             for ((g, list) in grouped) {
                 if (g in order) continue
                 if (list.isEmpty()) continue
@@ -66,41 +66,94 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
         override fun hasStableIds(): Boolean = false
         override fun getLoadingView(): RemoteViews? = null
 
-        override fun getViewAt(position: Int): RemoteViews? {
-            val row = rows.getOrNull(position) ?: return null
-            val prefs = PreferencesManager.getInstance(context)
-            return when (row) {
-                is Row.Header -> {
-                    val rv = RemoteViews(context.packageName, R.layout.widget_bookmark_item)
-                    rv.setTextViewText(R.id.tvName, "▎" + row.title)
-                    rv.setViewVisibility(R.id.ivIcon, android.view.View.GONE)
-                    rv.setViewVisibility(R.id.tvName, android.view.View.VISIBLE)
-                    rv.setFloat(R.id.tvName, "setTextSize", 11f)
-                    // 组头不可点
-                    rv.setOnClickFillInIntent(R.id.rootCard, Intent())
-                    rv
-                }
-                is Row.Card -> buildCard(row.item, prefs)
+        override fun getViewAt(position: Int): RemoteViews {
+            val row = rows.getOrNull(position)
+                ?: return RemoteViews(context.packageName, R.layout.widget_bookmark_item)
+            val views = RemoteViews(context.packageName, R.layout.widget_bookmark_item)
+            when (row) {
+                is Row.Header -> renderHeader(views, row.title)
+                is Row.Card -> renderCard(views, row.item)
             }
+            return views
         }
 
-        private fun buildCard(item: Bookmark, prefs: PreferencesManager): RemoteViews {
-            val rv = RemoteViews(context.packageName, R.layout.widget_bookmark_item)
-            rv.setTextViewText(R.id.tvName, item.name)
-            rv.setViewVisibility(R.id.ivIcon, android.view.View.VISIBLE)
-            rv.setFloat(R.id.tvName, "setTextSize", 10f)
+        /** 组标题：纯文字，无卡片底、无水波、无点击 */
+        private fun renderHeader(views: RemoteViews, title: String) {
+            // 背景透明 → 不挡桌面、不显示水波
+            views.setInt(R.id.widgetItemBg, "setBackgroundColor", Color.TRANSPARENT)
+            views.setTextViewText(R.id.widgetItemTitle, title)
+            views.setTextViewTextSize(R.id.widgetItemTitle, android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+            views.setViewVisibility(R.id.widgetItemIconBox, View.GONE)
+            views.setViewVisibility(R.id.widgetItemIconImg, View.GONE)
+            views.setViewVisibility(R.id.widgetItemIcon, View.GONE)
+            views.setViewVisibility(R.id.widgetItemDesc, View.GONE)
+            // 清空 GridView 复用带来的旧点击事件
+            views.setOnClickFillInIntent(R.id.widgetItemRoot, Intent())
+        }
 
+        /** 书签卡片：图标 + 名称 + 备注 */
+        private fun renderCard(views: RemoteViews, item: Bookmark) {
+            val prefs = PreferencesManager.getInstance(context)
+            views.setViewVisibility(R.id.widgetItemIconBox, View.VISIBLE)
+            views.setViewVisibility(R.id.widgetItemDesc, View.VISIBLE)
+            views.setInt(R.id.widgetItemBg, "setBackgroundColor", Color.parseColor("#22FFFFFF"))
+
+            views.setTextViewText(R.id.widgetItemTitle, item.name.ifBlank { "未命名" })
+            views.setTextViewTextSize(R.id.widgetItemTitle, android.util.TypedValue.COMPLEX_UNIT_SP, 15f)
+
+            // 备注：优先 description，其次域名
+            val desc = when {
+                item.desc.isNotBlank() -> item.desc
+                item.url.isNotBlank() -> shortDomain(item.url)
+                else -> ""
+            }
+            views.setTextViewText(R.id.widgetItemDesc, desc)
+
+            // 真实图标（只查缓存，不阻塞；后台已预下载）
             val cache = com.oneapp.widget.data.IconCache.getInstance(context)
             val bmp: Bitmap? = cache.getIcon(item, prefs.serverUrl, prefs.appToken)
-            if (bmp != null) rv.setImageViewBitmap(R.id.ivIcon, bmp)
-            else rv.setImageViewResource(R.id.ivIcon, R.drawable.ic_placeholder)
+            if (bmp != null) {
+                views.setViewVisibility(R.id.widgetItemIconImg, View.VISIBLE)
+                views.setViewVisibility(R.id.widgetItemIcon, View.GONE)
+                views.setImageViewBitmap(R.id.widgetItemIconImg, bmp)
+            } else {
+                // 字母兜底：首字母 + 彩色圆角背景
+                val letter = item.name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+                val bg = colorFor(item.name)
+                views.setViewVisibility(R.id.widgetItemIconImg, View.GONE)
+                views.setViewVisibility(R.id.widgetItemIcon, View.VISIBLE)
+                views.setTextViewText(R.id.widgetItemIcon, letter)
+                views.setInt(R.id.widgetItemIcon, "setBackgroundColor", bg)
+            }
 
+            // 点击 → 填 url
+            val target = when {
+                item.url.isNotBlank() -> item.url
+                item.urls.isNotEmpty() -> item.urls[0].url
+                else -> ""
+            }
+            val httpUrl = if (target.startsWith("http://") || target.startsWith("https://")) target
+                          else if (target.isNotBlank()) "https://$target" else ""
             val fill = Intent().apply {
-                putExtra("url", item.url)
+                data = android.net.Uri.parse(httpUrl)
+                putExtra("click_url", httpUrl)
                 putExtra("openInChrome", prefs.openInChrome)
             }
-            rv.setOnClickFillInIntent(R.id.rootCard, fill)
-            return rv
+            views.setOnClickFillInIntent(R.id.widgetItemRoot, fill)
+        }
+
+        private fun shortDomain(url: String): String =
+            runCatching { android.net.Uri.parse(url).host ?: url }.getOrDefault(url)
+
+        /** 按名字哈希生成稳定的彩色背景 */
+        private fun colorFor(name: String): Int {
+            val palette = intArrayOf(
+                0xFF3B82F6.toInt(), 0xFF10B981.toInt(), 0xFFF59E0B.toInt(),
+                0xFFEF4444.toInt(), 0xFF8B5CF6.toInt(), 0xFF06B6D4.toInt(),
+                0xFFEC4899.toInt(), 0xFF84CC16.toInt()
+            )
+            val h = Math.abs(name.hashCode())
+            return palette[h % palette.size]
         }
     }
 }
