@@ -1,236 +1,291 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  OneApp 设置页
-  极简布局：服务器地址 + Token + 测试 + 刷新 + 少量外观选项
-  不用 ViewBinding 也能跑，控件 id 在 MainActivity 里 findViewById 取
--->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F6F8"
+    android:background="@color/bg_page"
+    android:clipToPadding="false"
     android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="20dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="28dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="OneApp"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textColor="#1F2937" />
+            android:textAppearance="@style/TextAppearance.OneApp.PageTitle" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="OnePanel 桌面小部件"
-            android:textSize="13sp"
-            android:textColor="#6B7280" />
+            android:text="OnePanel 桌面小部件设置"
+            android:textAppearance="@style/TextAppearance.OneApp.PageSubtitle" />
 
-        <!-- 状态条 -->
-        <TextView
-            android:id="@+id/tvStatus"
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="#E5E7EB"
-            android:padding="12dp"
-            android:text="未配置"
-            android:textColor="#374151"
-            android:textSize="12sp" />
+            app:cardBackgroundColor="@color/status_neutral_bg"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
 
-        <!-- 服务器地址 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="面板地址"
-            android:textColor="#374151"
-            android:textSize="13sp" />
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_status_bar"
+                android:paddingStart="14dp"
+                android:paddingTop="12dp"
+                android:paddingEnd="14dp"
+                android:paddingBottom="12dp"
+                android:text="未配置：填好地址和 Token 后点「测试连接」"
+                android:textAppearance="@style/TextAppearance.OneApp.Status" />
+        </com.google.android.material.card.MaterialCardView>
 
-        <EditText
-            android:id="@+id/etServer"
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.OneApp.SettingsCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#FFFFFF"
-            android:hint="https://onemg.xtay.cn"
-            android:inputType="textUri"
-            android:maxLines="1"
-            android:padding="12dp"
-            android:textColor="#111827"
-            android:textColorHint="#9CA3AF"
-            android:textSize="14sp"
-            android:autofillHints=""
-            android:importantForAutofill="no" />
+            android:layout_marginTop="16dp">
 
-        <TextView
-            android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="服务器连接"
+                    android:textAppearance="@style/TextAppearance.OneApp.SectionTitle" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="面板地址"
+                    android:textAppearance="@style/TextAppearance.OneApp.FieldLabel" />
+
+                <EditText
+                    android:id="@+id/etServer"
+                    style="@style/Widget.OneApp.EditText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:autofillHints=""
+                    android:hint="https://onemg.xtay.cn"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="不带末尾斜杠，支持 http 或 https"
+                    android:textAppearance="@style/TextAppearance.OneApp.Helper" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="App Token"
+                    android:textAppearance="@style/TextAppearance.OneApp.FieldLabel" />
+
+                <EditText
+                    android:id="@+id/etToken"
+                    style="@style/Widget.OneApp.EditText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:autofillHints=""
+                    android:hint="面板 → 设置 → API 接口 → 生成"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="30 天有效，可在面板中随时撤销"
+                    android:textAppearance="@style/TextAppearance.OneApp.Helper" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="20dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTest"
+                        style="@style/Widget.OneApp.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="测试连接" />
+
+                    <Space
+                        android:layout_width="12dp"
+                        android:layout_height="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnRefresh"
+                        style="@style/Widget.OneApp.Button.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="立即同步" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.OneApp.SettingsCard"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="不带末尾斜杠；http 或 https 都行"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
+            android:layout_marginTop="16dp">
 
-        <!-- App Token -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="小部件外观"
+                    android:textAppearance="@style/TextAppearance.OneApp.SectionTitle" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="每行列数"
+                    android:textAppearance="@style/TextAppearance.OneApp.FieldLabel" />
+
+                <Spinner
+                    android:id="@+id/spColumns"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_spinner_field"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="36dp"
+                    android:popupBackground="@drawable/bg_card_surface" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="16dp"
+                    android:background="@color/divider_light" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="卡片底色"
+                        android:textAppearance="@style/TextAppearance.OneApp.FieldLabel" />
+
+                    <TextView
+                        android:id="@+id/tvColorHex"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:text="#FFFFFF"
+                        android:textAppearance="@style/TextAppearance.OneApp.HexCode" />
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="48dp"
+                        android:layout_height="30dp"
+                        app:cardBackgroundColor="@color/bg_card"
+                        app:cardCornerRadius="8dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/border_input"
+                        app:strokeWidth="1dp">
+
+                        <View
+                            android:id="@+id/viewColorSwatch"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/bg_color_swatch_border"
+                            android:clickable="true"
+                            android:focusable="true" />
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="16dp"
+                    android:background="@color/divider_light" />
+
+                <TextView
+                    android:id="@+id/tvOpacityLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="不透明度 40%"
+                    android:textAppearance="@style/TextAppearance.OneApp.FieldLabel" />
+
+                <SeekBar
+                    android:id="@+id/sbOpacity"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:max="100"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:progress="40"
+                    android:progressBackgroundTint="@color/border_input"
+                    android:progressTint="@color/brand_primary"
+                    android:splitTrack="false"
+                    android:thumbTint="@color/brand_primary" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="14dp"
+                    android:background="@color/divider_light" />
+
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/cbChrome"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="44dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="0dp"
+                    android:text="强制用 Chrome 打开（未安装则回退默认浏览器）"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/brand_primary" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <TextView
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="App Token"
-            android:textColor="#374151"
-            android:textSize="13sp" />
-
-        <EditText
-            android:id="@+id/etToken"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#FFFFFF"
-            android:hint="面板 → 设置 → API 接口 → 生成"
-            android:inputType="textPassword"
-            android:maxLines="1"
-            android:padding="12dp"
-            android:textColor="#111827"
-            android:textColorHint="#9CA3AF"
-            android:textSize="14sp"
-            android:autofillHints=""
-            android:importantForAutofill="no" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:text="30 天有效，可在面板里随时撤销"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
-
-        <!-- 操作按钮 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:orientation="horizontal">
-
-            <Button
-                android:id="@+id/btnTest"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_weight="1"
-                android:backgroundTint="#6B7280"
-                android:text="测试连接"
-                android:textColor="#FFFFFF" />
-
-            <Space
-                android:layout_width="10dp"
-                android:layout_height="1dp" />
-
-            <Button
-                android:id="@+id/btnRefresh"
-                android:layout_width="0dp"
-                android:layout_height="46dp"
-                android:layout_weight="1"
-                android:backgroundTint="#3B82F6"
-                android:text="立即同步"
-                android:textColor="#FFFFFF" />
-        </LinearLayout>
-
-        <!-- 外观 -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="外观"
-            android:textColor="#374151"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="每行列数"
-            android:textColor="#6B7280"
-            android:textSize="12sp" />
-
-        <Spinner
-            android:id="@+id/spColumns"
-            android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="4dp"
-            android:background="#FFFFFF" />
-
-        <!-- 卡片底色 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <TextView
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="卡片底色"
-                android:textColor="#6B7280"
-                android:textSize="12sp" />
-
-            <View
-                android:id="@+id/viewColorSwatch"
-                android:layout_width="46dp"
-                android:layout_height="30dp"
-                android:background="#FFFFFF" />
-
-            <TextView
-                android:id="@+id/tvColorHex"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="#FFFFFF"
-                android:textColor="#9CA3AF"
-                android:textSize="11sp" />
-        </LinearLayout>
-
-        <!-- 透明度 -->
-        <TextView
-            android:id="@+id/tvOpacityLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="不透明度 40%"
-            android:textColor="#6B7280"
-            android:textSize="12sp" />
-
-        <SeekBar
-            android:id="@+id/sbOpacity"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:max="100"
-            android:progress="40" />
-
-        <CheckBox
-            android:id="@+id/cbChrome"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="强制用 Chrome 打开（未安装则回退默认浏览器）"
-            android:textColor="#374151"
-            android:textSize="13sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:text="提示：改完记得点「立即同步」，桌面小部件会跟着刷新。之后每小时自动同步一次。"
-            android:textColor="#9CA3AF"
-            android:textSize="11sp" />
-
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:text="提示：修改配置后点击「立即同步」，桌面小部件会立即刷新；之后每小时自动在后台同步一次。"
+            android:textAppearance="@style/TextAppearance.OneApp.Helper" />
     </LinearLayout>
 </ScrollView>
