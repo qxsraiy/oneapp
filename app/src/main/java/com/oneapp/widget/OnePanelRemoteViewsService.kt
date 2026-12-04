@@ -58,6 +58,20 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
                 for (b in list) out.add(Row.Card(b))
             }
             rows = out
+
+            // 【关键】把这一屏所有图标丢给后台下载队列，下载完自动通知小部件重绘
+            val bookmarks = out.filterIsInstance<Row.Card>().map { it.item }
+            val cache = com.oneapp.widget.data.IconCache.getInstance(context)
+            cache.onAllDone = {
+                cache.onAllDone = null
+                runCatching {
+                    val mgr = android.appwidget.AppWidgetManager.getInstance(context)
+                    val comp = android.content.ComponentName(context, OnePanelWidgetProvider::class.java)
+                    val ids = mgr.getAppWidgetIds(comp)
+                    if (ids.isNotEmpty()) mgr.notifyAppWidgetViewDataChanged(ids, R.id.widgetGrid)
+                }
+            }
+            cache.preload(bookmarks, prefs.serverUrl, prefs.appToken)
         }
 
         override fun getCount(): Int = rows.size
@@ -111,7 +125,7 @@ class OnePanelRemoteViewsService : RemoteViewsService() {
 
             // 真实图标（只查缓存，不阻塞；后台已预下载）
             val cache = com.oneapp.widget.data.IconCache.getInstance(context)
-            val bmp: Bitmap? = cache.getIcon(item, prefs.serverUrl, prefs.appToken)
+            val bmp: Bitmap? = cache.peek(item, prefs.serverUrl, prefs.appToken)
             if (bmp != null) {
                 views.setViewVisibility(R.id.widgetItemIconImg, View.VISIBLE)
                 views.setViewVisibility(R.id.widgetItemIcon, View.GONE)

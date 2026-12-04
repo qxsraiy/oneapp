@@ -8,10 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.RemoteViews
-import com.oneapp.widget.data.PreferencesManager
 
 /**
- * 小部件 Provider：生命周期 + 点击跳转 + 刷新
+ * 小部件 Provider
+ * 没有标题栏：整块就是书签列表，点卡片直接开浏览器
  */
 class OnePanelWidgetProvider : AppWidgetProvider() {
 
@@ -26,7 +26,6 @@ class OnePanelWidgetProvider : AppWidgetProvider() {
                 val mgr = AppWidgetManager.getInstance(ctx)
                 val ids = mgr.getAppWidgetIds(ComponentName(ctx, OnePanelWidgetProvider::class.java))
                 mgr.notifyAppWidgetViewDataChanged(ids, R.id.widgetGrid)
-                updateAll(ctx)
             }
             ACTION_OPEN_URL -> {
                 val url = intent.getStringExtra("click_url")
@@ -44,38 +43,16 @@ class OnePanelWidgetProvider : AppWidgetProvider() {
 
         fun buildViews(ctx: Context): RemoteViews {
             val rv = RemoteViews(ctx.packageName, R.layout.widget_layout)
-            val prefs = PreferencesManager.getInstance(ctx)
-
-            rv.setTextViewText(R.id.tvTitle, "OnePanel")
-            rv.setTextViewText(
-                R.id.tvSubtitle,
-                if (prefs.isConfigured) (prefs.updatedAt ?: "未同步") else "点标题去配置"
-            )
 
             val svc = Intent(ctx, OnePanelRemoteViewsService::class.java)
             svc.data = Uri.parse(svc.toUri(Intent.URI_INTENT_SCHEME))
             rv.setRemoteAdapter(R.id.widgetGrid, svc)
             rv.setEmptyView(R.id.widgetGrid, R.id.widgetEmptyView)
 
-            // 卡片点击模板
             val tpl = Intent(ctx, OnePanelWidgetProvider::class.java).apply { action = ACTION_OPEN_URL }
-            val tplPi = PendingIntent.getBroadcast(
-                ctx, 0, tpl,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            )
-            rv.setPendingIntentTemplate(R.id.widgetGrid, tplPi)
-
-            // 刷新按钮
-            val refresh = Intent(ctx, OnePanelWidgetProvider::class.java).apply { action = ACTION_REFRESH }
-            rv.setOnClickPendingIntent(
-                R.id.btnRefreshWidget,
-                PendingIntent.getBroadcast(ctx, 1, refresh, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            )
-
-            // 点标题进 App
-            rv.setOnClickPendingIntent(
-                R.id.tvTitle,
-                PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            rv.setPendingIntentTemplate(
+                R.id.widgetGrid,
+                PendingIntent.getBroadcast(ctx, 0, tpl, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
             )
             return rv
         }

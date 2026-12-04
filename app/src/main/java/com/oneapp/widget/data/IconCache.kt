@@ -11,24 +11,31 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 图标三级缓存：内存 LRU → 磁盘文件 → 网络
- * 三种 icon 形态：mdi:xxx / https://... / ""+hasLocalIcon
+ * ------------------------------------------------------------------
+ * 【关键】小部件渲染时只查缓存（不阻塞 binder 线程），
+ * 真正的下载在 preload() 里做，下载完通知小部件重绘。
  */
 class IconCache private constructor(context: Context) {
 
     private val appCtx = context.applicationContext
-    private val mem = LruCache<String, Bitmap>(64)
+    private val mem = LruCache<String, Bitmap>(96)
     private val pending = ConcurrentHashMap<String, Boolean>()
     private val diskDir: File = File(appCtx.cacheDir, "icons").apply { mkdirs() }
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
         .build()
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = Executors.newFixedThreadPool(6)
 
-    fun getIcon(item: Bookmark, serverUrl: String, token: String): Bitmap? {
+    /** 所有下载完成时回调（只设一次，在 Factory.onDataSetChanged 里挂） */
+    @Volatile var onAllDone: (() -> Unit)? = null
+
+    /** 同步查缓存（命中内存/磁盘返回，否则返回 null 并加入下载队列） */
+    fun peek(item: Bookmark, serverUrl: String, token: String): Bitmap? {
         val key = cacheKey(item) ?: return null
         mem.get(key)?.let { return it }
 
@@ -37,27 +44,53 @@ class IconCache private constructor(context: Context) {
             val bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
             if (bmp != null) { mem.put(key, bmp); return bmp }
         }
+        schedule(item, serverUrl, token)
+        return null
+    }
 
-        if (pending.putIfAbsent(key, true) == null) {
-            pool.execute {
-                try {
-                    val url = resolveUrl(item, serverUrl) ?: return@execute
-                    val req = Request.Builder().url(url)
-                    if (url.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
-                    client.newCall(req.build()).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use
-                        val bytes = resp.body?.bytes() ?: return@use
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use
-                        mem.put(key, bmp)
-                        runCatching { f.outputStream().use { it.write(bytes) } }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    pending.remove(key)
+    /** 批量预拉：把所有缺的图标下载下来，全部完成后回调 onAllDone */
+    fun preload(items: List<Bookmark>, serverUrl: String, token: String) {
+        val need = items.filter { cacheKey(it) != null && mem.get(cacheKey(it)!!) == null }
+        if (need.isEmpty()) return
+        val counter = AtomicInteger(need.size)
+        for (item in need) {
+            schedule(item, serverUrl, token) {
+                if (counter.decrementAndGet() == 0) {
+                    onAllDone?.invoke()
                 }
             }
         }
-        return null
+    }
+
+    private fun schedule(item: Bookmark, serverUrl: String, token: String, done: (() -> Unit)? = null) {
+        val key = cacheKey(item) ?: return
+        if (mem.get(key) != null) { done?.invoke(); return }
+        val already = pending.putIfAbsent(key, true)
+        if (already != null) {
+            // 已在下，等它完成时再回调（简化：直接当完成）
+            done?.invoke()
+            return
+        }
+        pool.execute {
+            try {
+                val url = resolveUrl(item, serverUrl) ?: return@execute
+                val req = Request.Builder().url(url)
+                    .header("User-Agent", "OneApp/1.0")
+                if (url.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
+                client.newCall(req.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val bytes = resp.body?.bytes() ?: return@use
+                    if (bytes.isEmpty()) return@use
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use
+                    mem.put(key, bmp)
+                    runCatching { File(diskDir, key).outputStream().use { it.write(bytes) } }
+                }
+            } catch (_: Exception) {
+            } finally {
+                pending.remove(key)
+                runCatching { done?.invoke() }
+            }
+        }
     }
 
     private fun cacheKey(item: Bookmark): String? {

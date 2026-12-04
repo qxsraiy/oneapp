@@ -1,78 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 整块就是书签列表：没有标题栏、没有时间、没有刷新按钮 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@android:color/transparent">
 
-    <!-- 顶部条：标题 + 最后同步时间 + 刷新按钮 -->
-    <LinearLayout
+    <GridView
+        android:id="@+id/widgetGrid"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="14dp"
-        android:paddingEnd="10dp"
-        android:paddingTop="8dp"
-        android:paddingBottom="4dp">
+        android:layout_height="match_parent"
+        android:listSelector="@android:color/transparent"
+        android:numColumns="1"
+        android:horizontalSpacing="0dp"
+        android:verticalSpacing="10dp"
+        android:gravity="top"
+        android:stretchMode="columnWidth"
+        android:clipToPadding="false"
+        android:padding="14dp" />
 
-        <TextView
-            android:id="@+id/tvTitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="OnePanel"
-            android:textColor="#E2E8F0"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvSubtitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:text="未同步"
-            android:textColor="#94A3B8"
-            android:textSize="10sp" />
-
-        <ImageView
-            android:id="@+id/btnRefreshWidget"
-            android:layout_width="26dp"
-            android:layout_height="26dp"
-            android:padding="5dp"
-            android:src="@drawable/ic_placeholder"
-            android:contentDescription="刷新" />
-    </LinearLayout>
-
-    <!-- 单列列表：每个 item 是横向卡片 -->
-    <FrameLayout
+    <TextView
+        android:id="@+id/widgetEmptyView"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <GridView
-            android:id="@+id/widgetGrid"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:listSelector="@android:color/transparent"
-            android:numColumns="1"
-            android:horizontalSpacing="0dp"
-            android:verticalSpacing="8dp"
-            android:gravity="top"
-            android:stretchMode="columnWidth"
-            android:clipToPadding="false"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="12dp" />
-
-        <TextView
-            android:id="@+id/widgetEmptyView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:text="还没有数据\n打开 OneApp 同步一次"
-            android:textColor="#8AFFFFFF"
-            android:textSize="15sp"
-            android:visibility="gone" />
-    </FrameLayout>
-</LinearLayout>
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:text="还没有数据\n打开 OneApp 同步一次"
+        android:textColor="#8AFFFFFF"
+        android:textSize="15sp"
+        android:padding="24dp"
+        android:visibility="gone" />
+</FrameLayout>
