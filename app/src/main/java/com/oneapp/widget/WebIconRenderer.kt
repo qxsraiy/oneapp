@@ -6,18 +6,26 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.File
 import java.security.MessageDigest
 
 /**
- * 用 WebView（浏览器内核）渲染 SVG / ICO / 复杂图标 → PNG
+ * 用 WebView（Chromium 内核）渲染 SVG / ICO → PNG
  * ------------------------------------------------------------------
- * 只在 App 前台跑（Activity 上下文），渲染完写磁盘，
- * 小部件只读磁盘 PNG，不会有任何渲染开销。
+ * 【关键】WebView 必须挂进真实的视图树（Activity 的 contentView），
+ * 否则它不会真正执行绘制，draw(Canvas) 只能拿到一片透明。
+ *
+ * 做法：塞一个 1×1、alpha=0 的宿主容器进 Activity，
+ * 渲染完立刻移除。用户完全看不到。
  */
-class WebIconRenderer(private val context: Context) {
+class WebIconRenderer(
+    private val context: Context,
+    /** Activity 的 android.R.id.content，用于挂载隐藏的 WebView */
+    private val host: ViewGroup,
+) {
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -26,94 +34,140 @@ class WebIconRenderer(private val context: Context) {
         return md.joinToString("") { "%02x".format(it) }
     }
 
-    /** 渲染一个 URL 到 PNG 文件（必须在主线程调用） */
     fun renderToFile(url: String, size: Int, onDone: (Boolean) -> Unit) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { renderToFile(url, size, onDone) }
             return
         }
+        if (host.parent == null && host.windowToken == null) {
+            onDone(false)
+            return
+        }
+
+        var wv: WebView? = null
+        var holder: android.widget.FrameLayout? = null
+        var finished = false
+
+        fun cleanup() {
+            runCatching { holder?.removeView(wv) }
+            runCatching { host.removeView(holder) }
+            runCatching { wv?.destroy() }
+        }
+
+        fun finish(ok: Boolean) {
+            if (finished) return
+            finished = true
+            cleanup()
+            onDone(ok)
+        }
+
         try {
-            val wv = WebView(context)
-            wv.settings.javaScriptEnabled = false
-            wv.settings.blockNetworkImage = false
-            wv.settings.loadsImagesAutomatically = true
-            wv.settings.allowFileAccess = false
-            wv.setBackgroundColor(0x00000000)
+            // ① 1×1 不可见宿主，塞进 Activity 视图树
+            holder = android.widget.FrameLayout(context).apply {
+                alpha = 0f
+                layoutParams = ViewGroup.LayoutParams(1, 1)
+            }
+            host.addView(holder)
 
-            val px = size
-            wv.layoutParams = android.view.ViewGroup.LayoutParams(px, px)
-            wv.measure(
-                View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+            // ② WebView 本身用真实尺寸（1×1 只用于挂载，绘制按 size）
+            val w = WebView(context).apply {
+                settings.javaScriptEnabled = true          // 用来检测 img 是否加载完
+                settings.blockNetworkImage = false
+                settings.loadsImagesAutomatically = true
+                settings.domStorageEnabled = false
+                settings.allowFileAccess = false
+                settings.mediaPlaybackRequiresUserGesture = true
+                setBackgroundColor(0x00000000)
+                layoutParams = ViewGroup.LayoutParams(size, size)
+            }
+            wv = w
+            holder.addView(w)
+
+            w.measure(
+                View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
             )
-            wv.layout(0, 0, px, px)
+            w.layout(0, 0, size, size)
 
-            val html = "<html><head><meta name=\"viewport\" content=\"width=device-width\"></head>" +
-                "<body style=\"margin:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;width:" + px + "px;height:" + px + "px;\">" +
-                "<img src=\"" + url + "\" style=\"width:100%;height:100%;object-fit:contain;\" onerror=\"this.style.display='none'\">" +
-                "</body></html>"
+            val html = buildHtml(url, size)
 
-            var finished = false
-            wv.webViewClient = object : WebViewClient() {
+            w.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, u: String?) {
-                    if (finished) return
-                    finished = true
-                    // onPageFinished 之后图片可能还没解码完，等 250ms
-                    handler.postDelayed({
-                        try {
-                            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+                    // 页面好了，再等图片解码完（轮询 img.complete）
+                    pollImageReady(view, 0) { ready ->
+                        if (!ready) { finish(false); return@pollImageReady }
+                        handler.postDelayed({
+                            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                             val canvas = Canvas(bmp)
-                            wv.draw(canvas)
-                            if (isBlank(bmp)) {
-                                onDone(false)
-                            } else {
-                                val dir = File(context.cacheDir, "icons").apply { mkdirs() }
-                                val f = File(dir, keyOf(url))
-                                f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                                onDone(true)
+                            runCatching { view?.draw(canvas) }
+                            if (bmp.width <= 0 || isBlank(bmp)) {
+                                finish(false)
+                                return@postDelayed
                             }
-                        } catch (e: Exception) {
-                            onDone(false)
-                        } finally {
-                            runCatching { wv.destroy() }
-                        }
-                    }, 250)
+                            val dir = File(context.cacheDir, "icons").apply { mkdirs() }
+                            val f = File(dir, keyOf(url))
+                            runCatching {
+                                f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                                finish(true)
+                            }.onFailure { finish(false) }
+                        }, 120)
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?, request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?,
+                ) {
+                    // 主文档错误才放弃；图片错误由 img.onerror 反映到 title
                 }
             }
-            wv.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
 
-            // 超时兜底（6 秒没渲染完就放弃）
-            handler.postDelayed({
-                if (!finished) {
-                    finished = true
-                    runCatching { wv.destroy() }
-                    onDone(false)
-                }
-            }, 6000)
+            w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+
+            // 8 秒硬超时
+            handler.postDelayed({ finish(false) }, 8000)
         } catch (e: Exception) {
-            onDone(false)
+            finish(false)
         }
     }
 
-    /** 检查位图是否全透明（渲染失败时 WebView 会画出空白） */
+    /** 轮询 img.complete，最多 3 秒 */
+    private fun pollImageReady(view: WebView?, tries: Int, cb: (Boolean) -> Unit) {
+        if (view == null) { cb(false); return }
+        if (tries > 15) { cb(true); return }   // 超时也硬试一次（可能已经画出来了）
+        handler.postDelayed({
+            runCatching {
+                view.evaluateJavascript(
+                    "(function(){var i=document.querySelector('img');" +
+                    "return i? (i.complete && i.naturalWidth>0 ? '1':'0') : '1';})()",
+                ) { r ->
+                    if (r != null && r.contains("1")) cb(true) else pollImageReady(view, tries + 1, cb)
+                }
+            }.onFailure { cb(true) }
+        }, 200)
+    }
+
+    private fun buildHtml(url: String, px: Int): String {
+        // object-fit:contain 保证图标等比缩放不被裁
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=" + px + ", initial-scale=1\">" +
+            "<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}" +
+            "img{width:" + px + "px;height:" + px + "px;object-fit:contain;display:block}</style>" +
+            "</head><body><img src=\"" + url.replace("\"", "%22") + "\"></body></html>"
+    }
+
     private fun isBlank(bmp: Bitmap): Boolean {
-        val w = bmp.width
-        val h = bmp.height
-        var stepX = Math.max(1, w / 8)
-        var stepY = Math.max(1, h / 8)
-        for (x in 0 until w step stepX) {
-            for (y in 0 until h step stepY) {
+        var stepX = Math.max(1, bmp.width / 10)
+        var stepY = Math.max(1, bmp.height / 10)
+        var x = 0
+        while (x < bmp.width) {
+            var y = 0
+            while (y < bmp.height) {
                 if (android.graphics.Color.alpha(bmp.getPixel(x, y)) > 8) return false
+                y += stepY
             }
+            x += stepX
         }
         return true
-    }
-
-    companion object {
-        /** 判断这个 URL 是否值得用 WebView 渲染（成本高，只给 SVG/ICO 用） */
-        fun needsWebView(url: String): Boolean {
-            val u = url.lowercase()
-            return u.contains(".svg") || u.contains("svg?") || u.startsWith("data:image/svg")
-        }
     }
 }

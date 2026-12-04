@@ -226,14 +226,15 @@ class MainActivity : AppCompatActivity() {
         if (urls.isEmpty()) return
 
         val sizePx = (96 * resources.displayMetrics.density).toInt()
-        val renderer = WebIconRenderer(this)
-        val queue = ArrayDeque(urls)
+        val root = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val renderer = WebIconRenderer(this, root)
+        val queue = ArrayList(urls)
         var ok = 0
         var fail = 0
         tvIconStat.text = "正在渲染图标 0/" + urls.size + "（WebView）"
 
         fun next() {
-            val url = queue.removeFirstOrNull()
+            val url: String? = if (queue.isEmpty()) null else queue.removeAt(0)
             if (url == null) {
                 tvIconStat.text = "图标渲染完成：成功 " + ok + "，失败 " + fail
                 refreshWidget()
