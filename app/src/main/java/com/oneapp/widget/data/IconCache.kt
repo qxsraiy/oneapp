@@ -50,7 +50,11 @@ class IconCache private constructor(context: Context) {
 
     /** 批量预拉：把所有缺的图标下载下来，全部完成后回调 onAllDone */
     fun preload(items: List<Bookmark>, serverUrl: String, token: String) {
-        val need = items.filter { cacheKey(it) != null && mem.get(cacheKey(it)!!) == null }
+        // mdi: 现在也有 URL 了（Iconify PNG），所以全部参与预拉
+        val need = items.filter {
+            val k = cacheKey(it)
+            k != null && mem.get(k) == null
+        }
         if (need.isEmpty()) return
         val counter = AtomicInteger(need.size)
         for (item in need) {
@@ -98,6 +102,7 @@ class IconCache private constructor(context: Context) {
             item.hasLocalIcon -> "local:" + item.uid
             item.icon.startsWith("http") -> "url:" + item.icon
             item.icon.startsWith("data:") -> "data:" + item.uid
+            item.icon.startsWith("mdi:") -> "mdi:" + item.icon   // 图标库代码也缓存
             else -> return null
         }
         val md = MessageDigest.getInstance("MD5").digest(raw.toByteArray())
@@ -108,6 +113,13 @@ class IconCache private constructor(context: Context) {
         return when {
             item.hasLocalIcon -> serverUrl.trimEnd('/') + "/api/app/icon/" + item.uid
             item.icon.startsWith("http") -> item.icon
+            // 【v3.38.0】图标库代码（mdi:nas / logos:docker …）→ 用 Iconify 官方 PNG
+            item.icon.contains(":") -> {
+                val parts = item.icon.split(":", limit = 2)
+                if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                    "https://api.iconify.design/" + parts[0] + "/" + parts[1] + ".png?height=96&color=%23FFFFFF"
+                } else null
+            }
             else -> null
         }
     }

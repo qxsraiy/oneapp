@@ -203,7 +203,15 @@ class MainActivity : AppCompatActivity() {
         val prefs = PreferencesManager.getInstance(this)
         val density = resources.displayMetrics.density
         val pad = (18 * density).toInt()
-        val pickerHeight = (360 * density).toInt()
+        // HsvColorPickerView 内部：SV 方块边长 = 可用宽度，
+        // 总高 = padding(16) + 色相条(40) + 间距(12) + 方块边长 + padding(16)
+        val screenW = resources.displayMetrics.widthPixels
+        val dialogMargin = (24 * density).toInt() * 2   // MaterialAlertDialog 左右留白
+        val pickerW = screenW - dialogMargin - pad * 2
+        // 内部 16dp margin × 2 = 32dp
+        val innerMargin = (16 * density).toInt() * 2
+        val svSize = pickerW - innerMargin
+        val pickerHeight = innerMargin + (40 * density).toInt() + (12 * density).toInt() + svSize
 
         // 【关键】HsvColorPickerView 没有 onMeasure，必须给它明确的高度，
         // 否则 AlertDialog 会量成 0 高 → 一片空白
