@@ -33,8 +33,8 @@ class IconCache private constructor(context: Context) {
     private val pending = ConcurrentHashMap<String, Boolean>()
     private val diskDir: File = File(appCtx.cacheDir, "icons").apply { mkdirs() }
     private val client = OkHttpClient.Builder()
-        .connectTimeout(8, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
+        .followRedirects(false)     // 手动跟随，避免 ProtocolException: Too many follow-up requests
+        .followSslRedirects(false)
         .build()
     private val pool = Executors.newFixedThreadPool(6)
 
@@ -77,6 +77,50 @@ class IconCache private constructor(context: Context) {
         }
     }
 
+    /**
+     * 手动跟随重定向（最多 4 跳）
+     * OkHttp 默认最多 20 跳，某些域名（如 favicon.im 的循环）会撞上限抛
+     * ProtocolException: Too many follow-up requests: 21
+     */
+    private fun fetchBytes(url: String, token: String): ByteArray? {
+        var cur = url
+        var hop = 0
+        while (hop < 4) {
+            val req = Request.Builder().url(cur).header("User-Agent", "OneApp/1.0")
+            if (cur.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
+            var next: String? = null
+            var body: ByteArray? = null
+            var code = 0
+            try {
+                client.newCall(req.build()).execute().use { resp ->
+                    code = resp.code
+                    if (resp.code in 300..399) {
+                        val loc = resp.header("Location")
+                        if (loc != null) {
+                            next = if (loc.startsWith("http")) loc
+                                   else java.net.URL(java.net.URL(cur), loc).toString()
+                        }
+                    } else if (resp.isSuccessful) {
+                        body = resp.body?.bytes()
+                    }
+                }
+            } catch (e: Exception) {
+                synchronized(statLock) { statFail++; lastError = e.javaClass.simpleName + ": " + (e.message ?: "").take(80) }
+                return null
+            }
+            if (body != null) return if (body!!.isEmpty()) null else body
+            if (next == null) {
+                synchronized(statLock) { statFail++; lastError = "HTTP " + code + " ← " + cur }
+                return null
+            }
+            android.util.Log.d("OneApp", "重定向 " + hop + ": " + cur + " → " + next)
+            cur = next!!
+            hop++
+        }
+        synchronized(statLock) { statFail++; lastError = "重定向超过 4 次 ← " + url }
+        return null
+    }
+
     private fun schedule(item: Bookmark, serverUrl: String, token: String, done: (() -> Unit)? = null) {
         val key = cacheKey(item) ?: return
         if (mem.get(key) != null) { done?.invoke(); return }
@@ -90,22 +134,7 @@ class IconCache private constructor(context: Context) {
                     android.util.Log.w("OneApp", "图标无来源: name=" + item.name + " icon=" + item.icon + " hasLocal=" + item.hasLocalIcon)
                     return@execute
                 }
-                android.util.Log.d("OneApp", "开始下载: " + item.name + " ← " + src)
-                val req = Request.Builder().url(src)
-                    .header("User-Agent", "OneApp/1.0")
-                if (src.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
-
-                client.newCall(req.build()).execute().use { resp ->
-                    android.util.Log.d("OneApp", "下载响应: " + item.name + " status=" + resp.code + " size=" + (resp.body?.contentLength() ?: -1))
-                    if (!resp.isSuccessful) {
-                        synchronized(statLock) { statFail++; lastError = "HTTP " + resp.code + " ← " + src }
-                        return@use
-                    }
-                    val bytes = resp.body?.bytes() ?: return@use
-                    if (bytes.isEmpty()) {
-                        android.util.Log.w("OneApp", "下载为空: " + src)
-                        return@use
-                    }
+                val bytes = fetchBytes(src, token) ?: return@execute
 
                     val bmp: Bitmap = (
                         if (src.endsWith(".svg") || isSvg(bytes)) {
@@ -117,17 +146,13 @@ class IconCache private constructor(context: Context) {
                             val host = runCatching { android.net.Uri.parse(src).host }.getOrNull()
                             if (host != null) {
                                 val alt = "https://favicon.im/" + host + "?larger=true"
-                                val req2 = Request.Builder().url(alt)
-                                    .header("User-Agent", "OneApp/1.0").build()
-                                client.newCall(req2).execute().use { r2 ->
-                                    val b2 = r2.body?.bytes()
-                                    if (b2 != null && b2.isNotEmpty()) BitmapFactory.decodeByteArray(b2, 0, b2.size) else null
-                                }
+                                val b2 = fetchBytes(alt, token)
+                                if (b2 != null && b2.isNotEmpty()) BitmapFactory.decodeByteArray(b2, 0, b2.size) else null
                             } else null
                         } else {
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }
-                    ) ?: return@use
+                    ) ?: return@execute
 
                     mem.put(key, bmp)
                     synchronized(statLock) { statOk++ }
@@ -135,7 +160,6 @@ class IconCache private constructor(context: Context) {
                     val png = java.io.ByteArrayOutputStream()
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
                     runCatching { File(diskDir, key).outputStream().use { it.write(png.toByteArray()) } }
-                }
             } catch (e: Exception) {
                 synchronized(statLock) { statFail++; lastError = (e.javaClass.simpleName + ": " + e.message).take(100) }
             } finally {
