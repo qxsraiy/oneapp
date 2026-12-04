@@ -57,6 +57,9 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Brotli 解压（部分 CDN 强制 br 压缩，OkHttp 原生不支持）
+    implementation("com.squareup.okhttp3:okhttp-brotli:4.12.0")
+
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Gson 解析

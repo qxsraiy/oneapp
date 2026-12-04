@@ -17,6 +17,9 @@ object IconDownloader {
         .readTimeout(8, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        // 【v3.42.0】部分 CDN 强制返回 Content-Encoding: br（Brotli），
+        // OkHttp 原生只认 gzip，不加这个拦截器会拿到一堆二进制乱码
+        .addInterceptor(okhttp3.brotli.BrotliInterceptor)
         .build()
 
     /** mdi:nas / logos:docker-icon → Iconify SVG URL；直链原样返回 */

@@ -44,9 +44,15 @@ class IconCache private constructor(context: Context) {
         val key = IconPipeline.keyOf(url)
         mem.get(key)?.let { return it }
         val f = File(diskDir, key)
-        if (f.exists() && f.length() > 0) {
-            val bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
-            if (bmp != null) { mem.put(key, bmp); return bmp }
+        if (f.exists()) {
+            if (f.length() == 0L) {
+                f.delete()   // 空文件是上次失败的残留，删掉
+            } else {
+                val bmp = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
+                if (bmp != null) { mem.put(key, bmp); return bmp }
+                // 【v3.42.0】解码失败说明是坏文件（比如把 brotli 乱码当图片存了），删掉重下
+                f.delete()
+            }
         }
         schedule(item, serverUrl, token)
         return null
