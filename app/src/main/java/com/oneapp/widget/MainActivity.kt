@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
         cbChrome.setOnCheckedChangeListener { _, checked -> prefs.openInChrome = checked }
 
         btnTest.setOnClickListener { doTest() }
-        btnRefresh.setOnClickListener { doSync(true) }
+        btnRefresh.setOnClickListener { scope.launch { doSync(true) } }
 
         updateStatus()
         if (prefs.isConfigured) scope.launch { runCatching { doSync(false) } }
