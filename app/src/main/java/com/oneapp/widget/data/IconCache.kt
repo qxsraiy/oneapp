@@ -40,6 +40,13 @@ class IconCache private constructor(context: Context) {
 
     @Volatile var onAllDone: (() -> Unit)? = null
 
+    // 统计（给设置页显示，替代 adb logcat）
+    @Volatile var statTotal = 0
+    @Volatile var statOk = 0
+    @Volatile var statFail = 0
+    @Volatile var lastError = ""
+    private val statLock = Any()
+
     fun peek(item: Bookmark, serverUrl: String, token: String): Bitmap? {
         val key = cacheKey(item) ?: return null
         mem.get(key)?.let { return it }
@@ -53,11 +60,14 @@ class IconCache private constructor(context: Context) {
         return null
     }
 
+    fun resetStats() { synchronized(statLock) { statTotal = 0; statOk = 0; statFail = 0; lastError = "" } }
+
     fun preload(items: List<Bookmark>, serverUrl: String, token: String) {
         val need = items.filter {
             val k = cacheKey(it)
             k != null && mem.get(k) == null
         }
+        synchronized(statLock) { statTotal = need.size; statOk = 0; statFail = 0; lastError = "" }
         if (need.isEmpty()) return
         val counter = AtomicInteger(need.size)
         for (item in need) {
@@ -88,7 +98,7 @@ class IconCache private constructor(context: Context) {
                 client.newCall(req.build()).execute().use { resp ->
                     android.util.Log.d("OneApp", "下载响应: " + item.name + " status=" + resp.code + " size=" + (resp.body?.contentLength() ?: -1))
                     if (!resp.isSuccessful) {
-                        android.util.Log.w("OneApp", "下载失败(HTTP " + resp.code + "): " + src)
+                        synchronized(statLock) { statFail++; lastError = "HTTP " + resp.code + " ← " + src }
                         return@use
                     }
                     val bytes = resp.body?.bytes() ?: return@use
@@ -120,13 +130,14 @@ class IconCache private constructor(context: Context) {
                     ) ?: return@use
 
                     mem.put(key, bmp)
+                    synchronized(statLock) { statOk++ }
                     // 磁盘只存 PNG（统一格式，方便下次直接 decode）
                     val png = java.io.ByteArrayOutputStream()
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
                     runCatching { File(diskDir, key).outputStream().use { it.write(png.toByteArray()) } }
                 }
             } catch (e: Exception) {
-                android.util.Log.e("OneApp", "图标异常: " + (src ?: "?") + " → " + e.javaClass.simpleName + ": " + e.message)
+                synchronized(statLock) { statFail++; lastError = (e.javaClass.simpleName + ": " + e.message).take(100) }
             } finally {
                 pending.remove(key)
                 runCatching { done?.invoke() }

@@ -31,6 +31,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvColorHex: TextView
     private lateinit var sbOpacity: SeekBar
     private lateinit var tvOpacityLabel: TextView
+    private lateinit var tvIconStat: TextView
+    private lateinit var tvIconError: TextView
+    private lateinit var btnRetryIcons: com.google.android.material.button.MaterialButton
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val columnOptions = listOf("自动", "2 列", "3 列", "4 列", "5 列", "6 列")
@@ -51,6 +54,9 @@ class MainActivity : AppCompatActivity() {
         tvColorHex = findViewById(R.id.tvColorHex)
         sbOpacity = findViewById(R.id.sbOpacity)
         tvOpacityLabel = findViewById(R.id.tvOpacityLabel)
+        tvIconStat = findViewById(R.id.tvIconStat)
+        tvIconError = findViewById(R.id.tvIconError)
+        btnRetryIcons = findViewById(R.id.btnRetryIcons)
 
         etServer.setText(prefs.serverUrl)
         etToken.setText(prefs.appToken)
@@ -93,6 +99,7 @@ class MainActivity : AppCompatActivity() {
 
         btnTest.setOnClickListener { doTest() }
         btnRefresh.setOnClickListener { scope.launch { doSync(true) } }
+        btnRetryIcons.setOnClickListener { retryIcons() }
 
         updateStatus()
         if (prefs.isConfigured) scope.launch { runCatching { doSync(false) } }
@@ -162,6 +169,7 @@ class MainActivity : AppCompatActivity() {
         result.onSuccess { changed ->
             if (changed) {
                 tvStatus.text = "已同步 · " + (prefs.updatedAt ?: "")
+                updateIconStat()
                 tvStatus.setBackgroundColor(0xFFE0F2FE.toInt())
                 refreshWidget()
             } else {
@@ -192,6 +200,57 @@ class MainActivity : AppCompatActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("onepanel-sync", ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    /** 刷新「图标加载状态」卡片 */
+    private fun updateIconStat() {
+        val cache = com.oneapp.widget.data.IconCache.getInstance(this)
+        val total = cache.statTotal
+        val ok = cache.statOk
+        val fail = cache.statFail
+        tvIconStat.text = if (total == 0) {
+            "点「立即同步」后自动下载"
+        } else {
+            "共 " + total + " 个图标：成功 " + ok + "，失败 " + fail
+        }
+        if (cache.lastError.isNotBlank()) {
+            tvIconError.text = "最近失败：" + cache.lastError
+            tvIconError.visibility = View.VISIBLE
+        } else {
+            tvIconError.visibility = View.GONE
+        }
+    }
+
+    /** 清缓存重新下载所有图标 */
+    private fun retryIcons() {
+        val cache = com.oneapp.widget.data.IconCache.getInstance(this)
+        cache.resetStats()
+        runCatching {
+            java.io.File(cacheDir, "icons").deleteRecursively()
+        }
+        val snap = PreferencesManager.getInstance(this).cachedSnapshot
+        if (snap == null) {
+            toast("还没有快照，先点「立即同步」")
+            return
+        }
+        val prefs = PreferencesManager.getInstance(this)
+        cache.onAllDone = {
+            cache.onAllDone = null
+            runOnUiThread {
+                updateIconStat()
+                refreshWidget()
+            }
+        }
+        cache.preload(snap.bookmarks, prefs.currentUrl(), prefs.appToken)
+        tvIconStat.text = "正在重新下载 " + snap.bookmarks.size + " 个图标…"
+        // 轮询更新进度
+        scope.launch {
+            repeat(30) {
+                delay(1000)
+                updateIconStat()
+                if (cache.statOk + cache.statFail >= cache.statTotal && cache.statTotal > 0) return@repeat
+            }
+        }
     }
 
     private fun applyColorUi(hex: String) {

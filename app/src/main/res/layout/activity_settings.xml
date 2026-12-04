@@ -279,6 +279,52 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- 【v3.41.0】图标加载状态：替代 adb logcat，直接在这里看 -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.OneApp.SettingsCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="图标加载状态"
+                    android:textAppearance="@style/TextAppearance.OneApp.SectionTitle" />
+
+                <TextView
+                    android:id="@+id/tvIconStat"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="点「立即同步」后自动下载"
+                    android:textAppearance="@style/TextAppearance.OneApp.Helper" />
+
+                <TextView
+                    android:id="@+id/tvIconError"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="#EF4444"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRetryIcons"
+                    style="@style/Widget.OneApp.Button.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="重新下载图标" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
