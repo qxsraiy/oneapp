@@ -207,60 +207,83 @@ class MainActivity : AppCompatActivity() {
      * 用 WebView（浏览器内核）把 SVG 图标渲染成 PNG 存磁盘，
      * 小部件之后只读磁盘，零渲染开销。
      */
+    /**
+     * 用 IconPipeline 渲染所有图标：
+     *   位图/ICO/简单SVG → 同步解码
+     *   复杂SVG        → 内联 WebView（alpha=1 + 软件图层 + 移出屏幕）
+     */
     private fun renderSvgIconsWithWebView() {
         val prefs = PreferencesManager.getInstance(this)
         val snap = prefs.cachedSnapshot ?: return
         val serverUrl = prefs.currentUrl()
-
-        // 收集需要渲染的 URL
-        val urls = LinkedHashSet<String>()
-        for (b in snap.bookmarks) {
-            when {
-                b.icon.startsWith("http") -> urls.add(b.icon)
-                b.icon.contains(":") -> {
-                    val p = b.icon.split(":", limit = 2)
-                    if (p.size == 2) urls.add("https://api.iconify.design/" + p[0] + "/" + p[1] + ".svg?height=96")
-                }
-            }
-        }
-        if (urls.isEmpty()) return
-
-        val sizePx = (96 * resources.displayMetrics.density).toInt()
+        val token = prefs.appToken
         val root = findViewById<android.view.ViewGroup>(android.R.id.content)
-        val renderer = WebIconRenderer(this, root)
-        val queue = ArrayList(urls)
+        val cacheDir = java.io.File(cacheDir, "icons").apply { mkdirs() }
+        val cache = com.oneapp.widget.data.IconCache.getInstance(this)
+
+        val items = snap.bookmarks.filter {
+            com.oneapp.widget.icon.IconDownloader.resolveUrl(it.icon, it.uid, it.hasLocalIcon, serverUrl) != null
+        }
+        if (items.isEmpty()) return
+
+        val failures = ArrayList<String>()
         var ok = 0
         var fail = 0
-        val failures = ArrayList<String>()
-        tvIconStat.text = "正在渲染图标 0/" + urls.size + "（WebView）"
+        tvIconStat.text = "正在渲染 0/" + items.size
         tvIconError.visibility = View.GONE
 
-        fun next() {
-            val url: String? = if (queue.isEmpty()) null else queue.removeAt(0)
-            if (url == null) {
-                tvIconStat.text = "图标渲染完成：成功 " + ok + "，失败 " + fail
-                if (failures.isNotEmpty()) {
-                    tvIconError.text = failures.joinToString("\n")
-                    tvIconError.visibility = View.VISIBLE
-                } else {
-                    tvIconError.visibility = View.GONE
+        scope.launch {
+            for (item in items) {
+                val url = com.oneapp.widget.icon.IconDownloader.resolveUrl(
+                    item.icon, item.uid, item.hasLocalIcon, serverUrl
+                ) ?: continue
+
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val key = com.oneapp.widget.icon.IconPipeline.keyOf(url)
+                        val f = java.io.File(cacheDir, key)
+                        if (f.exists() && f.length() > 0) return@runCatching true
+                        val bytes = com.oneapp.widget.icon.IconDownloader.downloadBytes(url, serverUrl, token)
+                            ?: return@runCatching false
+                        // 先试同步解码（位图/ICO/AndroidSVG）
+                        val quick = com.oneapp.widget.icon.IconPipeline.decodeToBitmapSync(this@MainActivity, root, bytes)
+                        if (quick != null) {
+                            runCatching {
+                                f.outputStream().use { quick.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                            }
+                            quick.recycle()
+                            true
+                        } else {
+                            // 复杂 SVG → WebView 兜底（必须回主线程）
+                            val bmp = withContext(Dispatchers.Main) {
+                                com.oneapp.widget.icon.IconPipeline.decodeWithWebView(this@MainActivity, root, bytes)
+                            }
+                            if (bmp != null) {
+                                runCatching {
+                                    f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                                }
+                                bmp.recycle()
+                                true
+                            } else false
+                        }
+                    }.getOrDefault(false)
                 }
-                refreshWidget()
-                return
-            }
-            renderer.renderToFile(url, sizePx) { success ->
-                if (success) {
-                    ok++
-                } else {
+
+                if (result) ok++ else {
                     fail++
-                    val short = url.replace("https://", "").replace("http://", "").take(60)
-                    failures.add(short + " → " + renderer.lastReason)
+                    failures.add(url.replace("https://", "").replace("http://", "").take(58) + " → " + item.name)
                 }
-                tvIconStat.text = "正在渲染图标 " + (ok + fail) + "/" + urls.size + "（WebView）"
-                next()
+                tvIconStat.text = "正在渲染 " + (ok + fail) + "/" + items.size
             }
+
+            cache.resetStats()
+            tvIconStat.text = "渲染完成：成功 " + ok + "，失败 " + fail
+            if (failures.isNotEmpty()) {
+                tvIconError.text = failures.joinToString("\n")
+                tvIconError.visibility = View.VISIBLE
+            }
+            refreshWidget()
         }
-        next()
     }
 
     /** 刷新「图标加载状态」卡片 */
