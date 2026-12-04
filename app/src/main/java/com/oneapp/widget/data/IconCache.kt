@@ -145,14 +145,23 @@ class IconCache private constructor(context: Context) {
                             android.util.Log.w("OneApp", "ICO 格式不支持，改用 favicon 服务: " + src)
                             val host = runCatching { android.net.Uri.parse(src).host }.getOrNull()
                             if (host != null) {
-                                val alt = "https://favicon.im/" + host + "?larger=true"
-                                val b2 = fetchBytes(alt, token)
-                                if (b2 != null && b2.isNotEmpty()) BitmapFactory.decodeByteArray(b2, 0, b2.size) else null
+                                // favicon.im 对部分域名会循环重定向，改用 Google 的 favicon 服务（返回 PNG）
+                                val alt = "https://www.google.com/s2/favicons?domain=" + host + "&sz=64"
+                                val b2 = runCatching { fetchBytes(alt, token) }.getOrNull()
+                                if (b2 != null && b2.isNotEmpty()) {
+                                    BitmapFactory.decodeByteArray(b2, 0, b2.size)
+                                } else {
+                                    synchronized(statLock) { statFail++; lastError = "ICO 转换失败（Google favicon）← " + src }
+                                    null
+                                }
                             } else null
                         } else {
                             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                         }
-                    ) ?: return@execute
+                    ) ?: run {
+                        synchronized(statLock) { statFail++; lastError = "渲染失败 ← " + src }
+                        return@execute
+                    }
 
                     mem.put(key, bmp)
                     synchronized(statLock) { statOk++ }
@@ -204,7 +213,11 @@ class IconCache private constructor(context: Context) {
             svg.renderToCanvas(canvas)
             if (bmp.width <= 0) null else bmp
         } catch (e: Exception) {
-            android.util.Log.w("OneApp", "SVG 渲染失败: " + e.message + " | head=" + String(bytes, 0, minOf(60, bytes.size)))
+            val head = String(bytes, 0, minOf(80, bytes.size))
+            synchronized(statLock) {
+                statFail++
+                lastError = "SVG 解析失败: " + (e.message ?: e.javaClass.simpleName) + " | " + head
+            }
             null
         }
     }
