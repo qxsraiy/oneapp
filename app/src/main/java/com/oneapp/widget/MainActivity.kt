@@ -170,6 +170,7 @@ class MainActivity : AppCompatActivity() {
             if (changed) {
                 tvStatus.text = "已同步 · " + (prefs.updatedAt ?: "")
                 updateIconStat()
+                renderSvgIconsWithWebView()
                 tvStatus.setBackgroundColor(0xFFE0F2FE.toInt())
                 refreshWidget()
             } else {
@@ -200,6 +201,51 @@ class MainActivity : AppCompatActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("onepanel-sync", ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    /**
+     * 用 WebView（浏览器内核）把 SVG 图标渲染成 PNG 存磁盘，
+     * 小部件之后只读磁盘，零渲染开销。
+     */
+    private fun renderSvgIconsWithWebView() {
+        val prefs = PreferencesManager.getInstance(this)
+        val snap = prefs.cachedSnapshot ?: return
+        val serverUrl = prefs.currentUrl()
+
+        // 收集需要渲染的 URL
+        val urls = LinkedHashSet<String>()
+        for (b in snap.bookmarks) {
+            when {
+                b.icon.startsWith("http") -> urls.add(b.icon)
+                b.icon.contains(":") -> {
+                    val p = b.icon.split(":", limit = 2)
+                    if (p.size == 2) urls.add("https://api.iconify.design/" + p[0] + "/" + p[1] + ".svg?height=96")
+                }
+            }
+        }
+        if (urls.isEmpty()) return
+
+        val sizePx = (96 * resources.displayMetrics.density).toInt()
+        val renderer = WebIconRenderer(this)
+        val queue = ArrayDeque(urls)
+        var ok = 0
+        var fail = 0
+        tvIconStat.text = "正在渲染图标 0/" + urls.size + "（WebView）"
+
+        fun next() {
+            val url = queue.removeFirstOrNull()
+            if (url == null) {
+                tvIconStat.text = "图标渲染完成：成功 " + ok + "，失败 " + fail
+                refreshWidget()
+                return
+            }
+            renderer.renderToFile(url, sizePx) { success ->
+                if (success) ok++ else fail++
+                tvIconStat.text = "正在渲染图标 " + (ok + fail) + "/" + urls.size + "（WebView）"
+                next()
+            }
+        }
+        next()
     }
 
     /** 刷新「图标加载状态」卡片 */
@@ -243,6 +289,7 @@ class MainActivity : AppCompatActivity() {
         }
         cache.preload(snap.bookmarks, prefs.currentUrl(), prefs.appToken)
         tvIconStat.text = "正在重新下载 " + snap.bookmarks.size + " 个图标…"
+        renderSvgIconsWithWebView()
         // 轮询更新进度
         scope.launch {
             repeat(30) {
