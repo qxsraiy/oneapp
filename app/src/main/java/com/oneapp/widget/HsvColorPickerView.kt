@@ -79,6 +79,21 @@ class HsvColorPickerView @JvmOverloads constructor(
         return bmp
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val specSize = MeasureSpec.getSize(widthMeasureSpec)
+        val specMode = MeasureSpec.getMode(widthMeasureSpec)
+        // 【关键】wrap_content 时 mode=AT_MOST，specSize 是"父容器允许的最大值"（屏幕宽），
+        // 直接用会让高度 = 屏幕宽 + 68dp → 弹窗过高、下方大片空白。限制最大 300dp。
+        val maxW = (300 * density).toInt()
+        val w = if (specMode == MeasureSpec.UNSPECIFIED) maxW else Math.min(specSize, maxW)
+        val padPx = (margin * density).toInt()
+        val barPx = (barHeight * density).toInt()
+        val gapPx = (12 * density).toInt()
+        val svPx = w - padPx * 2
+        val neededH = padPx + barPx + gapPx + svPx + padPx
+        setMeasuredDimension(w, neededH)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val pad = margin * density

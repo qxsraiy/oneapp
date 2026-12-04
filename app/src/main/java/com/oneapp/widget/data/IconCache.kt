@@ -116,16 +116,25 @@ class IconCache private constructor(context: Context) {
     private fun renderSvg(bytes: ByteArray, size: Int): Bitmap? {
         return try {
             var text = String(bytes, Charsets.UTF_8)
-            // currentColor 是 SVG 里的占位色，替换成白色（深色小部件背景）
+            // 去掉 BOM 和 XML 声明（androidsvg 对某些声明会报错）
+            if (text.isNotEmpty() && text[0] == '\uFEFF') text = text.substring(1)
+            text = text.replace(Regex("^\\s*<\\?xml[^>]*\\?>"), "")
+            // currentColor 是 SVG 里的占位色，替换成白色
             text = text.replace("currentColor", "#FFFFFF")
+            // 没有 width/height 的 svg 补上（androidsvg 需要能算 viewport）
+            if (!text.contains("width=") && text.contains("<svg")) {
+                text = text.replaceFirst("<svg", "<svg width=\"" + size + "\" height=\"" + size + "\"")
+            }
             val svg = SVG.getFromString(text)
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            svg.setDocumentWidth(size.toFloat())
-            svg.setDocumentHeight(size.toFloat())
+            // 让 svg 铺满画布
+            runCatching { svg.setDocumentWidth(size.toFloat()) }
+            runCatching { svg.setDocumentHeight(size.toFloat()) }
             svg.renderToCanvas(canvas)
-            bmp
-        } catch (_: Exception) {
+            if (bmp.width <= 0) null else bmp
+        } catch (e: Exception) {
+            android.util.Log.w("OneApp", "SVG 渲染失败: " + e.message + " | head=" + String(bytes, 0, minOf(60, bytes.size)))
             null
         }
     }
