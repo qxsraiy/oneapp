@@ -231,17 +231,31 @@ class MainActivity : AppCompatActivity() {
         val queue = ArrayList(urls)
         var ok = 0
         var fail = 0
+        val failures = ArrayList<String>()
         tvIconStat.text = "正在渲染图标 0/" + urls.size + "（WebView）"
+        tvIconError.visibility = View.GONE
 
         fun next() {
             val url: String? = if (queue.isEmpty()) null else queue.removeAt(0)
             if (url == null) {
                 tvIconStat.text = "图标渲染完成：成功 " + ok + "，失败 " + fail
+                if (failures.isNotEmpty()) {
+                    tvIconError.text = failures.joinToString("\n")
+                    tvIconError.visibility = View.VISIBLE
+                } else {
+                    tvIconError.visibility = View.GONE
+                }
                 refreshWidget()
                 return
             }
             renderer.renderToFile(url, sizePx) { success ->
-                if (success) ok++ else fail++
+                if (success) {
+                    ok++
+                } else {
+                    fail++
+                    val short = url.replace("https://", "").replace("http://", "").take(60)
+                    failures.add(short + " → " + renderer.lastReason)
+                }
                 tvIconStat.text = "正在渲染图标 " + (ok + fail) + "/" + urls.size + "（WebView）"
                 next()
             }

@@ -34,6 +34,9 @@ class WebIconRenderer(
         return md.joinToString("") { "%02x".format(it) }
     }
 
+    /** 最近一次失败的原因（给 UI 显示） */
+    @Volatile var lastReason: String = ""
+
     fun renderToFile(url: String, size: Int, onDone: (Boolean) -> Unit) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             handler.post { renderToFile(url, size, onDone) }
@@ -41,6 +44,7 @@ class WebIconRenderer(
         }
         if (host.parent == null && host.windowToken == null) {
             onDone(false)
+            lastReason = "宿主无窗口"
             return
         }
 
@@ -54,9 +58,10 @@ class WebIconRenderer(
             runCatching { wv?.destroy() }
         }
 
-        fun finish(ok: Boolean) {
+        fun finish(ok: Boolean, reason: String = "") {
             if (finished) return
             finished = true
+            if (!ok) lastReason = reason.ifBlank { "未知" }
             cleanup()
             onDone(ok)
         }
@@ -95,13 +100,13 @@ class WebIconRenderer(
                 override fun onPageFinished(view: WebView?, u: String?) {
                     // 页面好了，再等图片解码完（轮询 img.complete）
                     pollImageReady(view, 0) { ready ->
-                        if (!ready) { finish(false); return@pollImageReady }
+                        if (!ready) { finish(false, "图片未加载(naturalWidth=0)"); return@pollImageReady }
                         handler.postDelayed({
                             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                             val canvas = Canvas(bmp)
                             runCatching { view?.draw(canvas) }
                             if (bmp.width <= 0 || isBlank(bmp)) {
-                                finish(false)
+                                finish(false, "绘制结果全透明")
                                 return@postDelayed
                             }
                             val dir = File(context.cacheDir, "icons").apply { mkdirs() }
@@ -109,7 +114,7 @@ class WebIconRenderer(
                             runCatching {
                                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
                                 finish(true)
-                            }.onFailure { finish(false) }
+                            }.onFailure { finish(false, "写磁盘失败: " + (it.message ?: "")) }
                         }, 120)
                     }
                 }
@@ -125,9 +130,9 @@ class WebIconRenderer(
             w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
 
             // 8 秒硬超时
-            handler.postDelayed({ finish(false) }, 8000)
+            handler.postDelayed({ finish(false, "8秒超时") }, 8000)
         } catch (e: Exception) {
-            finish(false)
+            finish(false, "异常: " + (e.message ?: e.javaClass.simpleName))
         }
     }
 
