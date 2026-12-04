@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import com.oneapp.widget.data.Bookmark
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -15,11 +14,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * 图标三级缓存：内存 LRU → 磁盘文件 → 网络
- * ------------------------------------------------------------------
- * 三种 icon 形态：
- *   mdi:xxx        → 本地没有内置图标集，直接返回 null（渲染占位图）
- *   https://...    → 直接当网络图下载
- *   "" + hasLocalIcon → 请求 /api/app/icon/{uid}（需要保险库解锁）
+ * 三种 icon 形态：mdi:xxx / https://... / ""+hasLocalIcon
  */
 class IconCache private constructor(context: Context) {
 
@@ -33,7 +28,6 @@ class IconCache private constructor(context: Context) {
         .build()
     private val pool = Executors.newFixedThreadPool(4)
 
-    /** 同步取（命中内存/磁盘就返回，否则触发后台下载并返回 null） */
     fun getIcon(item: Bookmark, serverUrl: String, token: String): Bitmap? {
         val key = cacheKey(item) ?: return null
         mem.get(key)?.let { return it }
@@ -44,7 +38,6 @@ class IconCache private constructor(context: Context) {
             if (bmp != null) { mem.put(key, bmp); return bmp }
         }
 
-        // 后台下载，下一次刷新就有图了
         if (pending.putIfAbsent(key, true) == null) {
             pool.execute {
                 try {
@@ -68,7 +61,7 @@ class IconCache private constructor(context: Context) {
     }
 
     private fun cacheKey(item: Bookmark): String? {
-        val raw = when {
+        val raw: String = when {
             item.hasLocalIcon -> "local:" + item.uid
             item.icon.startsWith("http") -> "url:" + item.icon
             item.icon.startsWith("data:") -> "data:" + item.uid
@@ -78,11 +71,12 @@ class IconCache private constructor(context: Context) {
         return md.joinToString("") { "%02x".format(it) }
     }
 
-    private fun resolveUrl(item: Bookmark, serverUrl: String): String? = when {
-        item.hasLocalIcon -> serverUrl.trimEnd('/') + "/api/app/icon/" + item.uid
-        item.icon.startsWith("http") -> item.icon
-        item.icon.startsWith("data:") -> null,
-        else -> null
+    private fun resolveUrl(item: Bookmark, serverUrl: String): String? {
+        return when {
+            item.hasLocalIcon -> serverUrl.trimEnd('/') + "/api/app/icon/" + item.uid
+            item.icon.startsWith("http") -> item.icon
+            else -> null
+        }
     }
 
     companion object {
