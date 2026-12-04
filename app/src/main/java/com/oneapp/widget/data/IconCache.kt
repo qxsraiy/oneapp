@@ -134,7 +134,15 @@ class IconCache private constructor(context: Context) {
                     android.util.Log.w("OneApp", "图标无来源: name=" + item.name + " icon=" + item.icon + " hasLocal=" + item.hasLocalIcon)
                     return@execute
                 }
-                val bytes = fetchBytes(src, token) ?: return@execute
+                var bytes = fetchBytes(src, token) ?: return@execute
+                // 兜底：有些服务器返回 gzip 但 OkHttp 没自动解（少见），自己解一遍
+                if (bytes.size > 2 && bytes[0].toInt() == 0x1f && bytes[1].toInt() == 0x8b) {
+                    runCatching {
+                        val gz = java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes))
+                        bytes = gz.readBytes()
+                        android.util.Log.d("OneApp", "手动解压 gzip: " + src)
+                    }
+                }
 
                     val bmp: Bitmap = (
                         if (src.endsWith(".svg") || isSvg(bytes)) {
@@ -187,8 +195,10 @@ class IconCache private constructor(context: Context) {
 
     private fun isSvg(bytes: ByteArray): Boolean {
         if (bytes.size < 5) return false
-        val head = String(bytes, 0, 5, Charsets.UTF_8)
-        return head.startsWith("<svg") || head.startsWith("<?xml")
+        val n = minOf(bytes.size, 200)
+        val head = String(bytes, 0, n, Charsets.UTF_8)
+        // 有的 SVG 前面有 BOM、注释、DOCTYPE，不能只看开头
+        return head.contains("<svg", ignoreCase = true)
     }
 
     /** SVG 字节 → 位图（尺寸按 size px，填白色） */
