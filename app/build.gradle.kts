@@ -62,6 +62,9 @@ dependencies {
     // Gson 解析
     implementation("com.google.code.gson:gson:2.10.1")
 
+    // SVG 渲染（mdi: 图标转位图）
+    implementation("com.caverock:androidsvg-aar:1.4")
+
     // 协程
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
 

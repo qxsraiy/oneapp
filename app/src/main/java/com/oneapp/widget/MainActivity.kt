@@ -226,9 +226,10 @@ class MainActivity : AppCompatActivity() {
 
         val box = android.widget.FrameLayout(this).apply {
             setPadding(pad, pad, pad, pad)
+            // 高度交给 HsvColorPickerView.onMeasure 自己算（精确贴合内容）
             layoutParams = android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                pickerHeight
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
             )
             addView(picker)
         }

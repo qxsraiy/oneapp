@@ -3,7 +3,9 @@ package com.oneapp.widget.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.util.LruCache
+import com.caverock.androidsvg.SVG
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -14,10 +16,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 图标三级缓存：内存 LRU → 磁盘文件 → 网络
+ * 图标三级缓存：内存 LRU → 磁盘 → 网络
  * ------------------------------------------------------------------
- * 【关键】小部件渲染时只查缓存（不阻塞 binder 线程），
- * 真正的下载在 preload() 里做，下载完通知小部件重绘。
+ * 【v3.39.0 关键修复】Iconify 没有 .png 端点（返回 404），
+ * 只能下 .svg 再用 androidsvg 渲染成位图。
+ *
+ * 三种来源：
+ *   hasLocalIcon: true  → {server}/api/app/icon/{uid}（二进制，带 Bearer）
+ *   http(s)://...       → 直接下（图片）
+ *   mdi:xxx / logos:xx  → api.iconify.design/{prefix}/{name}.svg（SVG→位图）
  */
 class IconCache private constructor(context: Context) {
 
@@ -31,10 +38,8 @@ class IconCache private constructor(context: Context) {
         .build()
     private val pool = Executors.newFixedThreadPool(6)
 
-    /** 所有下载完成时回调（只设一次，在 Factory.onDataSetChanged 里挂） */
     @Volatile var onAllDone: (() -> Unit)? = null
 
-    /** 同步查缓存（命中内存/磁盘返回，否则返回 null 并加入下载队列） */
     fun peek(item: Bookmark, serverUrl: String, token: String): Bitmap? {
         val key = cacheKey(item) ?: return null
         mem.get(key)?.let { return it }
@@ -48,9 +53,7 @@ class IconCache private constructor(context: Context) {
         return null
     }
 
-    /** 批量预拉：把所有缺的图标下载下来，全部完成后回调 onAllDone */
     fun preload(items: List<Bookmark>, serverUrl: String, token: String) {
-        // mdi: 现在也有 URL 了（Iconify PNG），所以全部参与预拉
         val need = items.filter {
             val k = cacheKey(it)
             k != null && mem.get(k) == null
@@ -59,9 +62,7 @@ class IconCache private constructor(context: Context) {
         val counter = AtomicInteger(need.size)
         for (item in need) {
             schedule(item, serverUrl, token) {
-                if (counter.decrementAndGet() == 0) {
-                    onAllDone?.invoke()
-                }
+                if (counter.decrementAndGet() == 0) onAllDone?.invoke()
             }
         }
     }
@@ -69,25 +70,33 @@ class IconCache private constructor(context: Context) {
     private fun schedule(item: Bookmark, serverUrl: String, token: String, done: (() -> Unit)? = null) {
         val key = cacheKey(item) ?: return
         if (mem.get(key) != null) { done?.invoke(); return }
-        val already = pending.putIfAbsent(key, true)
-        if (already != null) {
-            // 已在下，等它完成时再回调（简化：直接当完成）
-            done?.invoke()
-            return
-        }
+        if (pending.putIfAbsent(key, true) != null) { done?.invoke(); return }
+
         pool.execute {
             try {
-                val url = resolveUrl(item, serverUrl) ?: return@execute
-                val req = Request.Builder().url(url)
+                val src = resolveSource(item, serverUrl) ?: return@execute
+                val req = Request.Builder().url(src)
                     .header("User-Agent", "OneApp/1.0")
-                if (url.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
+                if (src.contains("/api/app/icon/")) req.header("Authorization", "Bearer " + token)
+
                 client.newCall(req.build()).execute().use { resp ->
                     if (!resp.isSuccessful) return@use
                     val bytes = resp.body?.bytes() ?: return@use
                     if (bytes.isEmpty()) return@use
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@use
+
+                    val bmp: Bitmap = (
+                        if (src.endsWith(".svg") || isSvg(bytes)) {
+                            renderSvg(bytes, 96)
+                        } else {
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }
+                    ) ?: return@use
+
                     mem.put(key, bmp)
-                    runCatching { File(diskDir, key).outputStream().use { it.write(bytes) } }
+                    // 磁盘只存 PNG（统一格式，方便下次直接 decode）
+                    val png = java.io.ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, png)
+                    runCatching { File(diskDir, key).outputStream().use { it.write(png.toByteArray()) } }
                 }
             } catch (_: Exception) {
             } finally {
@@ -97,27 +106,50 @@ class IconCache private constructor(context: Context) {
         }
     }
 
+    private fun isSvg(bytes: ByteArray): Boolean {
+        if (bytes.size < 5) return false
+        val head = String(bytes, 0, 5, Charsets.UTF_8)
+        return head.startsWith("<svg") || head.startsWith("<?xml")
+    }
+
+    /** SVG 字节 → 位图（尺寸按 size px，填白色） */
+    private fun renderSvg(bytes: ByteArray, size: Int): Bitmap? {
+        return try {
+            var text = String(bytes, Charsets.UTF_8)
+            // currentColor 是 SVG 里的占位色，替换成白色（深色小部件背景）
+            text = text.replace("currentColor", "#FFFFFF")
+            val svg = SVG.getFromString(text)
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            svg.setDocumentWidth(size.toFloat())
+            svg.setDocumentHeight(size.toFloat())
+            svg.renderToCanvas(canvas)
+            bmp
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun cacheKey(item: Bookmark): String? {
         val raw: String = when {
             item.hasLocalIcon -> "local:" + item.uid
             item.icon.startsWith("http") -> "url:" + item.icon
             item.icon.startsWith("data:") -> "data:" + item.uid
-            item.icon.startsWith("mdi:") -> "mdi:" + item.icon   // 图标库代码也缓存
+            item.icon.contains(":") -> "svg:" + item.icon
             else -> return null
         }
         val md = MessageDigest.getInstance("MD5").digest(raw.toByteArray())
         return md.joinToString("") { "%02x".format(it) }
     }
 
-    private fun resolveUrl(item: Bookmark, serverUrl: String): String? {
+    private fun resolveSource(item: Bookmark, serverUrl: String): String? {
         return when {
             item.hasLocalIcon -> serverUrl.trimEnd('/') + "/api/app/icon/" + item.uid
             item.icon.startsWith("http") -> item.icon
-            // 【v3.38.0】图标库代码（mdi:nas / logos:docker …）→ 用 Iconify 官方 PNG
             item.icon.contains(":") -> {
                 val parts = item.icon.split(":", limit = 2)
                 if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
-                    "https://api.iconify.design/" + parts[0] + "/" + parts[1] + ".png?height=96&color=%23FFFFFF"
+                    "https://api.iconify.design/" + parts[0] + "/" + parts[1] + ".svg?height=96"
                 } else null
             }
             else -> null
