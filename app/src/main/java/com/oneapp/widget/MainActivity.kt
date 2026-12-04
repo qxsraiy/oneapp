@@ -201,11 +201,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun showColorPicker() {
         val prefs = PreferencesManager.getInstance(this)
-        val picker = HsvColorPickerView(this)
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val pickerHeight = (360 * density).toInt()
+
+        // 【关键】HsvColorPickerView 没有 onMeasure，必须给它明确的高度，
+        // 否则 AlertDialog 会量成 0 高 → 一片空白
+        val picker = HsvColorPickerView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        }
         runCatching { picker.setColor(android.graphics.Color.parseColor(prefs.cardColor)) }
             .onFailure { picker.setColor(android.graphics.Color.WHITE) }
-        val box = android.widget.FrameLayout(this).apply { setPadding(24, 24, 24, 24); addView(picker) }
-        androidx.appcompat.app.AlertDialog.Builder(this)
+
+        val box = android.widget.FrameLayout(this).apply {
+            setPadding(pad, pad, pad, pad)
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                pickerHeight
+            )
+            addView(picker)
+        }
+
+        // MaterialAlertDialog：自带圆角，内容不会溢出到直角区域
+        val dlg = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("选择卡片底色")
             .setView(box)
             .setPositiveButton("确定") { _, _ ->
@@ -215,7 +236,18 @@ class MainActivity : AppCompatActivity() {
                 refreshWidget()
             }
             .setNegativeButton("取消", null)
-            .show()
+            .create()
+
+        dlg.setOnShowListener {
+            // 弹窗圆角 20dp（和设置页卡片一致）
+            dlg.window?.setBackgroundDrawable(
+                android.graphics.drawable.GradientDrawable().apply {
+                    setColor(android.graphics.Color.WHITE)
+                    cornerRadius = 20 * density
+                }
+            )
+        }
+        dlg.show()
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
